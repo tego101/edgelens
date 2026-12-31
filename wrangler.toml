@@ -1,0 +1,33 @@
+name = "edgelens"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+# Uncomment and replace with your Cloudflare zone when ready to deploy
+# routes = [
+#   { pattern = "example.com/*", zone_name = "example.com" },
+#   { pattern = "*.example.com/*", zone_name = "example.com" }
+# ]
+
+[vars]
+# HTTP status returned to non-admin requests ("404", "204", "403", or "410")
+RESPONSE_STATUS = "404"
+# Protected dashboard path (requires ADMIN_TOKEN secret via HTTP Basic Auth or Bearer token)
+ADMIN_PATH = "/__telemetry"
+# Retention window for D1 rollups (days)
+RETENTION_DAYS = "30"
+
+# Workers Analytics Engine (Free tier: 100k writes/day, 10k queries/day)
+[[analytics_engine_datasets]]
+binding = "TRAFFIC_AE"
+dataset = "edgelens_traffic"
+
+# Cloudflare D1 (Run `bunx wrangler d1 create edgelens-telemetry` and paste database_id below)
+[[d1_databases]]
+binding = "DB"
+database_name = "edgelens-telemetry"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Hourly cron to rotate daily IP-hashing salt and prune D1 rows older than RETENTION_DAYS
+[triggers]
+crons = ["5 * * * *"]

@@ -1,0 +1,28 @@
+{
+  "name": "edgelens",
+  "version": "0.1.0",
+  "description": "Zero-cost, zero-PII Cloudflare edge bot, AI-crawler, and scanner telemetry on Workers, Analytics Engine, and D1.",
+  "license": "MIT",
+  "keywords": [
+    "cloudflare-workers",
+    "d1",
+    "analytics-engine",
+    "bot-analytics",
+    "security",
+    "telemetry",
+    "waf"
+  ],
+  "scripts": {
+    "dev": "bunx --bun wrangler dev",
+    "typecheck": "bun ./node_modules/typescript/bin/tsc --noEmit",
+    "test": "bun test",
+    "db:migrate:local": "bunx --bun wrangler d1 migrations apply edgelens-telemetry --local",
+    "db:migrate:remote": "bunx --bun wrangler d1 migrations apply edgelens-telemetry --remote",
+    "deploy": "bunx --bun wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260101.0",
+    "typescript": "^5.7.3",
+    "wrangler": "^3.109.0"
+  }
+}
