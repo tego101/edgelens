@@ -1,6 +1,6 @@
 {
   "name": "edgelens",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-cost, zero-PII Cloudflare edge bot, AI-crawler, and scanner telemetry on Workers, Analytics Engine, and D1.",
   "license": "MIT",
   "keywords": [
@@ -10,7 +10,8 @@
     "bot-analytics",
     "security",
     "telemetry",
-    "waf"
+    "waf",
+    "mcp"
   ],
   "scripts": {
     "dev": "bunx --bun wrangler dev",

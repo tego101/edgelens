@@ -3,7 +3,9 @@ import {
   FAVICON_ICO_BASE64,
   LOGO_64_DATA_URI,
 } from "./brand";
+import { handleMcpRequest } from "./mcp";
 import { constantTimeEqual } from "./privacy";
+import { getTrafficSummary } from "./queries";
 import type { Env } from "./types";
 
 function decodeBase64(b64: string): Uint8Array {
@@ -43,6 +45,13 @@ export async function handleDashboardRequest(
   env: Env,
   adminPath: string
 ): Promise<Response> {
+  const url = new URL(request.url);
+
+  // Allow CORS preflight for MCP clients before auth check
+  if (url.pathname === `${adminPath}/mcp` && request.method === "OPTIONS") {
+    return handleMcpRequest(request, env);
+  }
+
   if (!env.ADMIN_TOKEN) {
     return new Response(
       "Telemetry dashboard disabled: set ADMIN_TOKEN via `wrangler secret put ADMIN_TOKEN`.",
@@ -60,7 +69,9 @@ export async function handleDashboardRequest(
     });
   }
 
-  const url = new URL(request.url);
+  if (url.pathname === `${adminPath}/mcp`) {
+    return handleMcpRequest(request, env);
+  }
 
   if (url.pathname === `${adminPath}/favicon.ico`) {
     return new Response(decodeBase64(FAVICON_ICO_BASE64), {
@@ -83,118 +94,11 @@ export async function handleDashboardRequest(
   }
 
   if (url.pathname === `${adminPath}/api/summary`) {
-    const hoursParam = Number(url.searchParams.get("hours") || "24");
-    const hours = Number.isFinite(hoursParam)
-      ? Math.min(Math.max(Math.floor(hoursParam), 1), 720)
-      : 24;
-    const cutoff =
-      new Date(Date.now() - hours * 3_600_000).toISOString().slice(0, 13) +
-      ":00:00Z";
-
-    const [
-      totals,
-      hourlySeries,
-      categories,
-      topPaths,
-      topAsns,
-      topCountries,
-      uaFamilies,
-      protocols,
-      methods,
-      retryLoops,
-    ] = await env.DB.batch([
-      env.DB.prepare(
-        `SELECT COALESCE(SUM(req_count), 0) AS total_requests,
-                COUNT(DISTINCT asn) AS distinct_asns,
-                COUNT(DISTINCT country) AS distinct_countries,
-                COALESCE(SUM(CASE
-                  WHEN ua_family IN ('Chrome-UA', 'Firefox-UA', 'Safari-UA', 'Edge-UA')
-                   AND http_proto IN ('HTTP/1.1', 'HTTP/1.0')
-                  THEN req_count ELSE 0 END), 0) AS spoofed_browser_hits
-         FROM hourly_rollups WHERE bucket_hour >= ?`
-      ).bind(cutoff),
-
-      env.DB.prepare(
-        `SELECT bucket_hour, SUM(req_count) AS requests
-         FROM hourly_rollups WHERE bucket_hour >= ?
-         GROUP BY bucket_hour ORDER BY bucket_hour ASC`
-      ).bind(cutoff),
-
-      env.DB.prepare(
-        `SELECT category, COUNT(*) AS unique_paths, SUM(total_hits) AS hits
-         FROM path_signatures
-         GROUP BY category ORDER BY hits DESC`
-      ),
-
-      env.DB.prepare(
-        `SELECT path_pattern, query_keys, category, total_hits, first_seen, last_seen
-         FROM path_signatures
-         ORDER BY total_hits DESC LIMIT 50`
-      ),
-
-      env.DB.prepare(
-        `SELECT r.asn, COALESCE(a.as_org, 'Unknown') AS as_org, r.country, SUM(r.req_count) AS hits
-         FROM hourly_rollups r
-         LEFT JOIN asn_profiles a ON a.asn = r.asn
-         WHERE r.bucket_hour >= ?
-         GROUP BY r.asn, a.as_org, r.country
-         ORDER BY hits DESC LIMIT 25`
-      ).bind(cutoff),
-
-      env.DB.prepare(
-        `SELECT country, SUM(req_count) AS hits
-         FROM hourly_rollups WHERE bucket_hour >= ?
-         GROUP BY country ORDER BY hits DESC LIMIT 15`
-      ).bind(cutoff),
-
-      env.DB.prepare(
-        `SELECT ua_family, SUM(req_count) AS hits
-         FROM hourly_rollups WHERE bucket_hour >= ?
-         GROUP BY ua_family ORDER BY hits DESC LIMIT 20`
-      ).bind(cutoff),
-
-      env.DB.prepare(
-        `SELECT http_proto, SUM(req_count) AS hits
-         FROM hourly_rollups WHERE bucket_hour >= ?
-         GROUP BY http_proto ORDER BY hits DESC`
-      ).bind(cutoff),
-
-      env.DB.prepare(
-        `SELECT method, SUM(req_count) AS hits
-         FROM hourly_rollups WHERE bucket_hour >= ?
-         GROUP BY method ORDER BY hits DESC`
-      ).bind(cutoff),
-
-      env.DB.prepare(
-        `SELECT bucket_hour, actor_hash, path_pattern, asn, ua_family, req_count
-         FROM actor_bursts
-         WHERE bucket_hour >= ? AND req_count >= 50
-         ORDER BY req_count DESC LIMIT 25`
-      ).bind(cutoff),
-    ]);
-
-    return Response.json(
-      {
-        windowHours: hours,
-        generatedAt: new Date().toISOString(),
-        totals: totals.results[0] ?? {
-          total_requests: 0,
-          distinct_asns: 0,
-          distinct_countries: 0,
-          spoofed_browser_hits: 0,
-        },
-        hourlySeries: hourlySeries.results,
-        categories: categories.results,
-        topPaths: topPaths.results,
-        topAsns: topAsns.results,
-        topCountries: topCountries.results,
-        uaFamilies: uaFamilies.results,
-        protocols: protocols.results,
-        methods: methods.results,
-        retryLoops: retryLoops.results,
-      },
-      { headers: { "cache-control": "no-store" } }
+    const summary = await getTrafficSummary(
+      env.DB,
+      url.searchParams.get("hours") ?? "24"
     );
+    return Response.json(summary, { headers: { "cache-control": "no-store" } });
   }
 
   return new Response(renderDashboardHtml(adminPath), {
